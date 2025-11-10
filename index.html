@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Medicine Reminder Alarm</title>
+  <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f62fe">
+ <style>
+    :root{
+      --bg:#f7fbff;
+      --card:#ffffff;
+      --accent:#0f62fe;
+      --muted:#566674;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{
+      background:linear-gradient(180deg,#e9f2ff 0%, var(--bg) 100%);
+      color:#0b2540;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      min-height:100vh;
+      padding:20px;
+    }
+    .container{
+      width:100%;
+      max-width:700px;
+      background:var(--card);
+      border-radius:14px;
+      padding:20px;
+      box-shadow:0 8px 25px rgba(0,0,0,0.1);
+    }
+    header h1{font-size:1.6rem;margin-bottom:6px}
+    .subtitle{color:var(--muted);margin-bottom:20px}
+    .clock-card{display:flex;justify-content:space-between;align-items:center;padding:10px;background:#f4f8ff;border-radius:10px;margin-bottom:15px}
+    .time{font-size:1.4rem;font-weight:600}
+    .date{color:var(--muted);font-size:0.9rem}
+    form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+    input[type="text"],input[type="time"],input[type="number"]{padding:8px 10px;border:1px solid #dce5ff;border-radius:8px}
+    .btn{padding:8px 12px;border:none;border-radius:8px;cursor:pointer}
+    .btn.primary{background:var(--accent);color:white}
+    .btn.ghost{border:1px solid #dce5ff;background:transparent}
+    .reminder-list{list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+    .reminder-item{display:flex;justify-content:space-between;align-items:center;background:#fbfdff;padding:10px;border-radius:8px;border:1px solid #eef3ff}
+    .rem-left{display:flex;align-items:center;gap:10px}
+    .rem-time{font-weight:700}
+    .rem-muted{font-size:0.9rem;color:var(--muted)}
+    .hint{color:var(--muted);font-size:0.9rem}
+    .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:10px}
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:100}
+    .hidden{display:none}
+    .modal-content{background:white;padding:20px;border-radius:12px;text-align:center;max-width:700px;width:90%;box-shadow:0 10px 30px rgba(0,0,0,0.4)}
+    .modal-actions{display:flex;gap:10px;justify-content:center;margin-top:12px}
+    .alarm-video{width:100%;max-height:300px;border-radius:10px;margin-top:10px;object-fit:cover}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>💊 Medicine Reminder</h1>
+      <p class="subtitle">Remind your loved one to take medicine on time ❤️</p>
+    </header>
+
+    <section class="clock-card">
+      <div>
+        <div id="time" class="time">00:00:00</div>
+        <div id="date" class="date">—</div>
+      </div>
+      <div>
+        <strong>Next:</strong> <span id="nextReminder">—</span>
+      </div>
+    </section>
+
+    <form id="reminderForm">
+      <input type="text" id="medName" placeholder="Medicine name" required />
+      <input type="time" id="medTime" required />
+      <label style="font-size:0.9rem"><input type="checkbox" id="repeatDaily" checked /> Repeat daily</label>
+      <input type="number" id="snoozeMins" min="1" value="5" style="width:60px" title="Snooze minutes" />
+      <button type="submit" class="btn primary">Add</button>
+    </form>
+
+    <ul id="remindersList" class="reminder-list"></ul>
+    <p id="emptyHint" class="hint">No reminders yet — add one above.</p>
+
+    <div class="foot">
+      <button id="askNotif" class="btn ghost">Enable notifications</button>
+      <button id="clearAll" class="btn ghost">Clear all</button>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="alarmModal" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="alarmTitle">Alarm</h3>
+      <p id="alarmMsg">Time to take your medicine</p>
+
+      <!-- 🎥 Video Popup -->
+      <video id="alarmVideo" class="alarm-video hidden" controls loop>
+        <source src="lv_0_20251110110220.mp4" type="video/mp4">
+        Your browser does not support the video tag.
+      </video>
+
+      <audio id="alarmSound" loop>
+        <source src=".mp3" type="audio/mpeg">
+        Your browser does not support the audio element.
+      </audio>
+
+      <div class="modal-actions">
+        <button id="snoozeBtn" class="btn">Snooze</button>
+        <button id="dismissBtn" class="btn primary">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const timeEl=document.getElementById("time");
+    const dateEl=document.getElementById("date");
+    const form=document.getElementById("reminderForm");
+    const medName=document.getElementById("medName");
+    const medTime=document.getElementById("medTime");
+    const repeatDaily=document.getElementById("repeatDaily");
+    const snoozeMins=document.getElementById("snoozeMins");
+    const remindersList=document.getElementById("remindersList");
+    const emptyHint=document.getElementById("emptyHint");
+    const nextReminderEl=document.getElementById("nextReminder");
+    const askNotif=document.getElementById("askNotif");
+    const clearAll=document.getElementById("clearAll");
+    const alarmModal=document.getElementById("alarmModal");
+    const alarmTitle=document.getElementById("alarmTitle");
+    const alarmMsg=document.getElementById("alarmMsg");
+    const snoozeBtn=document.getElementById("snoozeBtn");
+    const dismissBtn=document.getElementById("dismissBtn");
+    const alarmVideo=document.getElementById("alarmVideo");
+    const alarmSound=document.getElementById("alarmSound");
+
+    let reminders=[];
+    const STORAGE_KEY="medicine_reminders_v3";
+    let currentAlarm=null;
+
+    const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    const fmt=(d)=>d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const fdate=(d)=>d.toLocaleDateString();
+
+    function save(){localStorage.setItem(STORAGE_KEY,JSON.stringify(reminders));}
+    function load(){try{reminders=JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]");}catch(e){reminders=[];}}
+
+    function render(){
+      remindersList.innerHTML="";
+      if(reminders.length===0)emptyHint.style.display="block";else emptyHint.style.display="none";
+      reminders.forEach(r=>{
+        const li=document.createElement("li");
+        li.className="reminder-item";
+        li.innerHTML=`<div class="rem-left"><div class="rem-time">${r.time}</div><div><div>${r.name}</div><div class="rem-muted">${r.repeat?"Daily":"Once"} · Snooze ${r.snooze}m</div></div></div>
+        <button class='btn ghost' onclick="deleteRem('${r.id}')">🗑️</button>`;
+        remindersList.appendChild(li);
+      });
+      updateNext();
+    }
+
+    function deleteRem(id){reminders=reminders.filter(x=>x.id!==id);save();render();}
+
+    form.addEventListener("submit",e=>{
+      e.preventDefault();
+      reminders.push({id:uid(),name:medName.value.trim(),time:medTime.value,repeat:repeatDaily.checked,snooze:+snoozeMins.value});
+      save();render();form.reset();repeatDaily.checked=true;snoozeMins.value=5;
+    });
+
+    function tick(){
+      const now=new Date();
+      timeEl.textContent=fmt(now);
+      dateEl.textContent=fdate(now);
+      if(now.getSeconds()===0)check(now);
+    }
+    setInterval(tick,1000);
+
+    function check(now){
+      const t=now.toTimeString().slice(0,5);
+      reminders.forEach(r=>{
+        if(r.time===t){trigger(r);}
+      });
+    }
+
+    function trigger(r){
+      if(currentAlarm)return;
+      currentAlarm=r.id;
+      alarmTitle.textContent="⏰ "+r.name;
+      alarmMsg.textContent="It's time to take your medicine!";
+      alarmModal.classList.remove("hidden");
+      alarmVideo.classList.remove("hidden");
+      alarmVideo.currentTime=0;
+      alarmVideo.play().catch(()=>console.warn("Autoplay blocked."));
+      alarmSound.currentTime=0;
+      alarmSound.play().catch(()=>console.warn("Audio autoplay blocked."));
+      notify("Time for "+r.name);
+      if(!r.repeat)reminders=reminders.filter(x=>x.id!==r.id);
+      save();render();
+    }
+
+    function stopAlarm(){
+      if(!currentAlarm)return;
+      currentAlarm=null;
+      alarmVideo.pause();
+      alarmSound.pause();
+      alarmVideo.classList.add("hidden");
+      alarmModal.classList.add("hidden");
+    }
+
+    snoozeBtn.onclick=()=>{
+      const r=reminders.find(x=>x.id===currentAlarm);
+      if(!r)return stopAlarm();
+      const d=new Date();
+      d.setMinutes(d.getMinutes()+r.snooze);
+      const hh=String(d.getHours()).padStart(2,"0");
+      const mm=String(d.getMinutes()).padStart(2,"0");
+      reminders.push({id:uid(),name:r.name+" (snoozed)",time:`${hh}:${mm}`,repeat:false,snooze:r.snooze});
+      save();render();
+      stopAlarm();
+    };
+
+    dismissBtn.onclick=stopAlarm;
+    askNotif.onclick=()=>Notification.requestPermission();
+    function notify(msg){if(Notification.permission==="granted")new Notification(msg);}
+    clearAll.onclick=()=>{if(confirm("Clear all reminders?")){reminders=[];save();render();}};
+    function updateNext(){
+      if(reminders.length===0){nextReminderEl.textContent="—";return;}
+      const now=new Date();
+      const list=reminders.map(r=>{
+        const [h,m]=r.time.split(":").map(Number);
+        let dt=new Date(now.getFullYear(),now.getMonth(),now.getDate(),h,m);
+        if(dt<now)dt.setDate(dt.getDate()+1);
+        return {r,dt};
+      });
+      list.sort((a,b)=>a.dt-b.dt);
+      const n=list[0];
+      const diff=(n.dt-now)/60000;
+      const hrs=Math.floor(diff/60),mins=Math.floor(diff%60);
+      nextReminderEl.textContent=`${n.r.name} at ${n.r.time} in ${hrs>0?hrs+"h ":""}${mins}m`;
+    }
+
+    load();render();tick();
+  </script>
+</body>
+</html>
